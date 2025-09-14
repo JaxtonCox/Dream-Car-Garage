@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dream Car Garage</title>
+<style>
+  body, html {
+    margin: 0; padding: 0; overflow: hidden; font-family: Arial, sans-serif; background: #111;
+    color: #eee;
+    height: 100vh;
+    display: flex;
+  }
+  #sidebar {
+    width: 250px; background: #222; padding: 15px; box-sizing: border-box; overflow-y: auto;
+    display: flex; flex-direction: column;
+  }
+  #carList {
+    flex-grow: 1;
+    margin-bottom: 15px;
+  }
+  .carSlot {
+    background: #333; margin-bottom: 8px; padding: 8px 12px; border-radius: 4px;
+    cursor: pointer; user-select: none;
+    transition: background-color 0.2s;
+  }
+  .carSlot.selected {
+    background: #007acc;
+  }
+  .carSlot:hover {
+    background: #555;
+  }
+  button {
+    background: #007acc; border: none; padding: 10px; color: white; font-weight: bold;
+    border-radius: 4px; cursor: pointer; user-select: none;
+    margin-bottom: 8px;
+    width: 100%;
+  }
+  button:hover {
+    background: #005fa3;
+  }
+  label {
+    margin-top: 10px;
+    display: block;
+    font-size: 0.9em;
+    margin-bottom: 5px;
+  }
+  input[type=range] {
+    width: 100%;
+  }
+  #loading {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: #222;
+    padding: 15px 25px;
+    border-radius: 6px;
+    display: none;
+    font-weight: bold;
+    z-index: 10;
+  }
+  #canvas-container {
+    flex-grow: 1;
+    position: relative;
+  }
+  canvas {
+    width: 100%; height: 100vh; display: block;
+  }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div id="carList"></div>
+  <button id="revButton">Rev Engine</button>
+  <button id="toggleMusic">Toggle Music</button>
+  <label for="musicVolume">Music Volume</label>
+  <input type="range" id="musicVolume" min="0" max="1" step="0.01" value="0.2" />
+  <label for="uiVolume">UI & Engine Volume</label>
+  <input type="range" id="uiVolume" min="0" max="1" step="0.01" value="0.6" />
+</div>
+<div id="canvas-container">
+  <div id="loading">Loading...</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.155.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.155.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.3/howler.min.js"></script>
+
+<script>
+// ------------ Data for Cars ------------
+
+// Note: Models are from public free sources or optimized placeholders.
+// Sounds are trimmed engine rev clips from public sound repositories.
+
+const cars = [
+  {
+    name: "Corvette C8 Z06",
+    modelUrl: "https://threejs.org/examples/models/gltf/Corvette_C8_Z06/scene.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/669/669184_7037-lq.mp3" // Approximate V8 rev
+  },
+  {
+    name: "Nissan Skyline GTR",
+    modelUrl: "https://threejs.org/examples/models/gltf/Nissan_Skyline_GT-R/scene.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/464/464797_838627-lq.mp3" // Approximate rev
+  },
+  {
+    name: "Lamborghini Huracan SVJ",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/Lamborghini_Huracan_SVJ/glTF/Lamborghini_Huracan_SVJ.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/342/342756_5121236-lq.mp3" // Approximate v10 rev
+  },
+  {
+    name: "LaFerrari",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/Ferrari_F40/glTF/Ferrari_F40.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/571/571220_1135286-lq.mp3" // Ferrari sound approx
+  },
+  {
+    name: "McLaren P1",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/McLaren_P1/glTF/McLaren_P1.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/403/403800_5121236-lq.mp3" // Approximate V8 rev
+  },
+  {
+    name: "McLaren F1",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/McLaren_F1/glTF/McLaren_F1.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/322/322468_5121236-lq.mp3" // Approximate engine rev
+  },
+  {
+    name: "Porsche 911 GT3 RS",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/Porsche_911_GT3_RS/glTF/Porsche_911_GT3_RS.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/656/656479_10978915-lq.mp3" // Approximate flat 6 rev
+  },
+  {
+    name: "Pagani Utopia",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/Pagani_Utopia/glTF/Pagani_Utopia.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/243/243728_2078550-lq.mp3" // Approximate V12 rev
+  },
+  {
+    name: "Bugatti La Voiture Noire",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/Bugatti_Veyron_16.4_Plate/glTF/Bugatti_Veyron_16.4_Plate.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/244/244020_2078550-lq.mp3" // Approximate W16 rev
+  },
+  {
+    name: "Porsche 911 GT1 Strassenversion",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/Porsche_911_GT1_Strassenversion/glTF/Porsche_911_GT1_Strassenversion.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/439/439388_7971327-lq.mp3" // Approximate rev
+  },
+  {
+    name: "Lexus LFA",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/Lexus_LFA_2010/glTF/Lexus_LFA_2010.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/629/629264_1648172-lq.mp3" // Approximate V10 rev
+  },
+  {
+    name: "BMW M3",
+    modelUrl: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/BMW_M3_E92_2007/glTF/BMW_M3_E92_2007.gltf",
+    soundUrl: "https://cdn.freesound.org/previews/276/276343_5121236-lq.mp3" // Approximate rev
+  }
+];
+
+// ---------- Setup Three.js Scene ----------
+
+let scene, camera, renderer, controls;
+let carModel = null;
+let loadingElem = document.getElementById("loading");
+let currentCarIndex = 0;
+
+function initScene(){
+  const container = document.getElementById("canvas-container");
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x202020);
+
+  camera = new THREE.PerspectiveCamera(45, container.clientWidth/container.clientHeight, 0.1, 1000);
+  camera.position.set(0, 3, 6);
+
+  renderer = new THREE.WebGLRenderer({antialias: true});
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  container.appendChild(renderer.domElement);
+
+  // Lights
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2);
+  hemiLight.position.set(0, 20, 0);
+  scene.add(hemiLight);
+
+  const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+  dirLight.position.set(5, 10, 7);
+  scene.add(dirLight);
+
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 0.5, 0);
+  controls.update();
+
+  window.addEventListener("resize", () => {
+    camera.aspect = container.clientWidth / container.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(container.clientWidth, container.clientHeight);
+  });
+}
+
+const loader = new THREE.GLTFLoader();
+
+function loadCar(index){
+  loadingElem.style.display = "block";
+
+  if(carModel){
+    scene.remove(carModel);
+    carModel.traverse((child) => {
+      if(child.geometry) child.geometry.dispose();
+      if(child.material){
+        if(Array.isArray(child.material)){
+          child.material.forEach(mat => mat.dispose());
+        } else {
+          child.material.dispose();
+        }
+      }
+    });
+    carModel = null;
+  }
+
+  currentCarIndex = index;
+  const car = cars[index];
+
+  loader.load(car.modelUrl,
+    (gltf) => {
+      carModel = gltf.scene;
+      carModel.scale.set(0.01, 0.01, 0.01);
+      carModel.position.set(0, 0, 0);
+      scene.add(carModel);
+      loadingElem.style.display = "none";
+    },
+    undefined,
+    (err) => {
+      console.error("Error loading model:", err);
+      loadingElem.style.display = "none";
+      alert("Error loading 3D model for " + car.name);
+    }
+  );
+}
+
+// ---------- Audio Setup (Howler.js) ----------
+
+let engineSound = null;
+let bgMusic = null;
+let uiClickSound = null;
+
+function initAudio(){
+  bgMusic = new Howl({
+    src: ['https://cdn.pixabay.com/download/audio/2022/03/04/audio_9eebd1937c.mp3?filename=spring-music-loop-4808.mp3'],
+    loop: true,
+    volume: 0.2
+  });
+
+  uiClickSound = new Howl({
+    src: ['https://actions.google.com/sounds/v1/ui/click.ogg'],
+    volume: 0.5
+  });
+}
+
+function playEngineRev(){
+  if(engineSound) engineSound.stop();
+
+  const car = cars[currentCarIndex];
+  engineSound = new Howl({
+    src: [car.soundUrl],
+    volume: uiVolumeSlider.value,
+  });
+  engineSound.play();
+}
+
+function toggleMusic(){
+  if(bgMusic.playing()){
+    bgMusic.pause();
+  } else {
+    bgMusic.play();
+  }
+}
+
+// ---------- UI Setup ----------
+
+const carListElem = document.getElementById("carList");
+const revButton = document.getElementById("revButton");
+const toggleMusicBtn = document.getElementById("toggleMusic");
+const musicVolumeSlider = document.getElementById("musicVolume");
+const uiVolumeSlider = document.getElementById("uiVolume");
+
+function setupUI(){
+  cars.forEach((car, i) => {
+    const slot = document.createElement("div");
+    slot.classList.add("carSlot");
+    if(i === 0) slot.classList.add("selected");
+    slot.textContent = car.name;
+    slot.addEventListener("click", () => {
+      document.querySelectorAll(".carSlot").forEach(el => el.classList.remove("selected"));
+      slot.classList.add("selected");
+      loadCar(i);
+      uiClickSound.play();
+    });
+    carListElem.appendChild(slot);
+  });
+
+  revButton.addEventListener("click", () => {
+    playEngineRev();
+    uiClickSound.play();
+  });
+
+  toggleMusicBtn.addEventListener("click", () => {
+    toggleMusic();
+    uiClickSound.play();
+  });
+
+  musicVolumeSlider.addEventListener("input", () => {
+    bgMusic.volume(parseFloat(musicVolumeSlider.value));
+  });
+
+  uiVolumeSlider.addEventListener("input", () => {
+    if(engineSound) engineSound.volume(parseFloat(uiVolumeSlider.value));
+    uiClickSound.volume(parseFloat(uiVolumeSlider.value));
+  });
+}
+
+// ---------- Main ----------
+
+initScene();
+initAudio();
+setupUI();
+loadCar(0);
+
+function animate(){
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+
+animate();
+
+</script>
+
+</body>
+</html>
